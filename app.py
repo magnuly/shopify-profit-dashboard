@@ -751,7 +751,7 @@ with tab_kunder:
 
     # Parse full timestamp for time analysis
     order_times = active_df.drop_duplicates(subset="order_number")[["order_number", "order_created_at"]].copy()
-    order_times["timestamp"] = pd.to_datetime(order_times["order_created_at"])
+    order_times["timestamp"] = pd.to_datetime(order_times["order_created_at"], format="ISO8601", utc=True).dt.tz_convert("Europe/Oslo")
     order_times["weekday"] = order_times["timestamp"].dt.dayofweek
     order_times["weekday_name"] = order_times["timestamp"].dt.day_name()
     order_times["hour"] = order_times["timestamp"].dt.hour
