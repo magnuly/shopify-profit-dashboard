@@ -13,6 +13,7 @@ def get_access_token(client_id: str, client_secret: str, shop: str) -> str:
             "client_secret": client_secret,
         },
         headers={"Content-Type": "application/x-www-form-urlencoded"},
+        timeout=30,
     )
     resp.raise_for_status()
     return resp.json()["access_token"]
@@ -27,7 +28,7 @@ def fetch_all_orders(
 
     all_orders = []
     while url:
-        resp = requests.get(url, headers=headers)
+        resp = requests.get(url, headers=headers, timeout=30)
 
         # Handle rate limiting
         if resp.status_code == 429:
@@ -56,7 +57,7 @@ def fetch_transaction_fees(
 
     fee_map = {}
     while url:
-        resp = requests.get(url, headers=headers)
+        resp = requests.get(url, headers=headers, timeout=30)
 
         if resp.status_code == 429:
             retry_after = float(resp.headers.get("Retry-After", 2))
@@ -80,6 +81,12 @@ def fetch_transaction_fees(
         url = resp.links.get("next", {}).get("url")
 
     return fee_map
+
+
+def _line_discount(line_item: dict) -> float:
+    """Rabatt på én ordrelinje. Koder ligger i discount_allocations, ikke i total_discount."""
+    allocated = sum(float(a.get("amount", 0)) for a in line_item.get("discount_allocations") or [])
+    return max(allocated, float(line_item.get("total_discount") or 0))
 
 
 def extract_line_items(orders: list[dict]) -> list[dict]:
@@ -121,9 +128,13 @@ def extract_line_items(orders: list[dict]) -> list[dict]:
         if order_number in DISCOUNT_CODE_OVERRIDES:
             discount_code = DISCOUNT_CODE_OVERRIDES[order_number]
 
-        # Shipping revenue (what customer paid for shipping)
+        # Frakt kunden betalte, og fraktrabatt (gratis frakt-koder)
         shipping_revenue = sum(
             float(sl.get("price", 0)) for sl in order.get("shipping_lines", [])
+        )
+        shipping_discount = sum(
+            max(0.0, float(sl.get("price", 0)) - float(sl.get("discounted_price", sl.get("price", 0))))
+            for sl in order.get("shipping_lines", [])
         )
 
         # Calculate total item value for proportional discount distribution
@@ -133,9 +144,12 @@ def extract_line_items(orders: list[dict]) -> list[dict]:
         )
 
         # Check if Shopify already distributed discounts to line items
-        items_discount_sum = sum(float(li.get("total_discount", 0)) for li in line_items)
-        # Calculate undistributed discount (e.g., free shipping, or codes not allocated to items)
-        undistributed_discount = max(0, order_total_discount - items_discount_sum)
+        items_discount_sum = sum(_line_discount(li) for li in line_items)
+        # Fraktrabatten trekkes fra frakten og ikke fra varene, så produktmarginene blir riktige
+        shipping_discount = min(shipping_discount, max(0, order_total_discount - items_discount_sum))
+        shipping_revenue -= shipping_discount
+        # Resten av rabatten som ikke er fordelt på linjer
+        undistributed_discount = max(0, order_total_discount - items_discount_sum - shipping_discount)
 
         for li in line_items:
             title = li.get("title", "")
@@ -149,7 +163,7 @@ def extract_line_items(orders: list[dict]) -> list[dict]:
 
             item_value = float(li.get("price", 0)) * li.get("quantity", 0)
             # Per-line-item discount (already distributed by Shopify)
-            item_discount = float(li.get("total_discount", 0))
+            item_discount = _line_discount(li)
 
             # Distribute any remaining undistributed discount proportionally
             if undistributed_discount > 0 and total_items_value > 0:
@@ -174,6 +188,7 @@ def extract_line_items(orders: list[dict]) -> list[dict]:
                     "order_discount_share": order_discount_share,
                     "total_discount": total_discount,
                     "shipping_revenue": 0.0,  # assigned to first item only
+                    "shipping_discount": 0.0,  # assigned to first item only
                     "discount_code": discount_code,
                     "currency": currency,
                     "financial_status": financial_status,
@@ -187,8 +202,8 @@ def extract_line_items(orders: list[dict]) -> list[dict]:
             )
 
         # Add shipping revenue to the first line item of this order
-        if items and shipping_revenue > 0:
-            # Find the last N items we just added (belonging to this order)
+        if line_items:
             items[-len(line_items)]["shipping_revenue"] = shipping_revenue
+            items[-len(line_items)]["shipping_discount"] = shipping_discount
 
     return items

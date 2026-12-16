@@ -1,0 +1,16 @@
+[theme]
+base = "light"
+primaryColor = "#008080"
+backgroundColor = "#fbf7f1"
+secondaryBackgroundColor = "#f2ebdf"
+textColor = "#003a3a"
+borderColor = "#e6ddcf"
+linkColor = "#00696a"
+baseRadius = "12px"
+buttonRadius = "full"
+font = "Montserrat:https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700&display=swap, sans-serif"
+headingFontWeights = [700, 600, 600, 600, 600, 600]
+showWidgetBorder = true
+
+[client]
+toolbarMode = "viewer"
