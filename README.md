@@ -1,6 +1,6 @@
 # Shopify Profit Dashboard
 
-Streamlit dashboard that pulls orders from Shopify, reads purchase costs from Google Sheets, and calculates profit per product.
+Streamlit dashboard that pulls orders from Shopify, reads costs from the uploaded margin sheet and Google Sheets, and calculates profit per product.
 
 ## Setup
 
@@ -12,13 +12,30 @@ Your app needs `read_orders` scope. The dashboard uses client credentials to req
 
 ### 2. Google Sheets
 
-Create a Google Cloud service account with Sheets API + Drive API enabled. Share your spreadsheet with the service account email.
+Create a Google Cloud service account with Sheets API + Drive API enabled.
 
-Steps:
 1. Go to [Google Cloud Console](https://console.cloud.google.com/)
 2. Create project → Enable "Google Sheets API" and "Google Drive API"
 3. Create Service Account → Download JSON key
-4. Share your spreadsheet with the service account email (viewer access)
+4. Share the cost spreadsheet with the service account email as **Editor**. The dashboard
+   saves the uploaded "Nariz marginer" file in its own tab, "Marginark (dashbord)". With
+   viewer access everything still works, but an upload only lasts for that browser session.
+
+Fixed monthly costs are read from tab 2. Tab 1 (product costs) and tab 3 (per-order costs)
+are only used for what the uploaded margin file does not cover. Keep the tab order.
+
+### Code layout
+
+| File | What it does |
+|---|---|
+| `app.py` | Menu, sidebar and page frame |
+| `data.py` | Loads every source, keeps the chosen period |
+| `metrics.py` | All calculations, no Streamlit |
+| `marginark.py` | Reads the margin file and matches names with Shopify (`ALIASES`) |
+| `ui.py` | Look, Norwegian number format, charts |
+| `views/` | One file per page |
+
+Never commit the margin file. This repository is public.
 
 ### 3. Secrets
 
