@@ -65,14 +65,9 @@ def build_lines(
     df["target"] = float("nan")
     df["supplier"] = ""
     df["cost_source"] = ""
+    df["cost_from"] = None
     if margins is not None and len(margins):
-        match = Matcher(margins["name"].tolist())
-        df["product"] = [match(t, v) for t, v in zip(df["product_title"], df["variant_title"])]
-        table = margins.set_index("name")
-        df["unit_cost"] = df["product"].map(table["cost"])
-        df["target"] = df["product"].map(table["target"])
-        df["supplier"] = df["product"].map(table["supplier"]).fillna("")
-        df.loc[df["unit_cost"].notna(), "cost_source"] = "Marginark"
+        _apply_margins(df, margins)
     if old_costs is not None and len(old_costs):
         old = old_costs.drop_duplicates("product_key").set_index("product_key")["cost_price"]
         fallback = df["product_key"].map(old)
@@ -88,6 +83,35 @@ def build_lines(
     order_value = df.groupby("order_number")["revenue_incl"].transform("sum")
     df["gift"] = order_value <= 0
     return df
+
+
+def _apply_margins(df: pd.DataFrame, margins: pd.DataFrame) -> None:
+    """Hver linje får varekosten fra marginarket som gjaldt da den ble solgt.
+
+    margins kan ha kolonnen valid_from. Salg før første versjon bruker den første.
+    """
+    if "valid_from" not in margins.columns:
+        margins = margins.assign(valid_from=date.min)
+    versions = sorted(margins["valid_from"].unique())
+    days = df["order_date"].dt.date
+    chosen = pd.Series(0, index=df.index)
+    for number, start in enumerate(versions):
+        chosen[days >= start] = number
+    for number, start in enumerate(versions):
+        part = margins[margins["valid_from"] == start]
+        rows = chosen == number
+        if not rows.any():
+            continue
+        match = Matcher(part["name"].tolist())
+        sub = df.loc[rows]
+        names = pd.Series([match(t, v) for t, v in zip(sub["product_title"], sub["variant_title"])], index=sub.index)
+        table = part.set_index("name")
+        df.loc[rows, "product"] = names
+        df.loc[rows, "unit_cost"] = names.map(table["cost"])
+        df.loc[rows, "target"] = names.map(table["target"])
+        df.loc[rows, "supplier"] = names.map(table["supplier"]).fillna("")
+        df.loc[rows, "cost_from"] = start
+    df.loc[df["unit_cost"].notna(), "cost_source"] = "Marginark"
 
 
 def build_orders(lines: pd.DataFrame, costs: Costs) -> pd.DataFrame:

@@ -1,6 +1,7 @@
 """Last opp marginarket, og se hva som mangler varekost."""
 
 from datetime import datetime
+from zoneinfo import ZoneInfo
 
 import streamlit as st
 
@@ -30,7 +31,8 @@ def show() -> None:
             f"1. Åpne [marginarket i Claude]({data.MARGIN_SHEET_URL}).\n"
             "2. Last det ned som Excel (.xlsx).\n"
             "3. Slipp filen i feltet her og trykk Lagre.\n\n"
-            "Gjør dette når en pris eller varekost er endret. Nye kostnader brukes på alle salg, også de gamle."
+            "Gjør dette når en pris eller varekost er endret. Velg datoen de nye tallene gjelder fra. "
+            "Salg før den datoen beholder varekosten de hadde, så gamle tall endres ikke."
         )
     with right:
         file = st.file_uploader("Nariz marginer", type=["xlsx", "csv"])
@@ -68,12 +70,17 @@ def _preview(d: data.Dashboard, file) -> None:
     if not settings:
         st.caption("Filen har ikke fanen Innstillinger, så frakt, gebyr og mål blir som før.")
         settings = d.settings
+    today = datetime.now(ZoneInfo("Europe/Oslo")).date()
+    valid_from = st.date_input("Gjelder fra", value=today, format="DD.MM.YYYY",
+                               help="Salg fra og med denne datoen bruker det nye arket. Eldre salg beholder det forrige.")
+    if valid_from < today:
+        st.caption("Salg fra denne datoen og fram til i dag får også de nye tallene.")
     if st.button("Lagre", type="primary"):
         spreadsheet_id, account = data.google_account()
         try:
-            save_margins(account, spreadsheet_id, products, settings)
+            save_margins(account, spreadsheet_id, products, settings, valid_from)
         except Exception:
-            st.session_state["uploaded_margins"] = (products, settings, "nå")
+            st.session_state["uploaded_margins"] = (products, settings, "nå", valid_from)
             st.session_state["margin_note"] = account.get("client_email", "tjenestekontoen")
         else:
             st.session_state.pop("uploaded_margins", None)
