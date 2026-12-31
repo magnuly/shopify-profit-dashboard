@@ -136,7 +136,12 @@ def _settings(sheet: pd.DataFrame | None) -> dict:
 ALIASES: list[tuple[str, str]] = [
     (r"^gul sløyfe i sateng", "Gul sløyfe i sateng (gul hund)"),
     (r"^gul sløyfe i pawtex", "Gul sløyfe i PawTex (gul hund)"),
-    (r"^varselbånd ikke forstyrr", "Varselbånd IKKE FORSTYRR i PawTex (gul hund)"),
+    (r"^varselbånd\b", "Varselbånd IKKE FORSTYRR i PawTex (gul hund)"),
+    (r"^sløyfe (i )?pawtex", "Gul sløyfe i PawTex (gul hund)"),
+    (r"^nw bånd gul 3m uten", "PawTex langline 3 m uten håndtak (alle farger)"),
+    (r"^nw bånd gul 3m med", "PawTex langline 3 m med håndtak (alle farger)"),
+    (r"^nw bånd gul 5m uten", "PawTex langline 5 m uten håndtak (alle farger)"),
+    (r"^nw bånd gul 5m med", "PawTex langline 5 m med håndtak (alle farger)"),
     (r"^pawtex bånd langline .*\b3m uten", "PawTex langline 3 m uten håndtak (alle farger)"),
     (r"^pawtex bånd langline .*\b3m med", "PawTex langline 3 m med håndtak (alle farger)"),
     (r"^pawtex bånd langline .*\b5m uten", "PawTex langline 5 m uten håndtak (alle farger)"),

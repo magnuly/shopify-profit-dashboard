@@ -10,7 +10,7 @@ import pandas as pd
 import streamlit as st
 
 import metrics
-from sheets_client import get_dashboard_cost_data, load_margins
+from sheets_client import clean_history, get_dashboard_cost_data, load_history, load_margins
 from shopify_client import extract_line_items, fetch_all_orders, fetch_transaction_fees, get_access_token
 from vipps_client import fetch_vipps_fees, get_vipps_access_token, get_vipps_ledger_id
 
@@ -26,6 +26,7 @@ class Dashboard:
     costs: metrics.Costs
     settings: dict
     margins: pd.DataFrame | None
+    history: pd.DataFrame | None
     margins_saved: str
     margins_temporary: bool
     vipps: dict
@@ -70,6 +71,11 @@ def _fetch_margins(spreadsheet_id: str, _account: dict):
 
 
 @st.cache_data(ttl=3600, show_spinner=False)
+def _fetch_history(spreadsheet_id: str, _account: dict):
+    return load_history(_account, spreadsheet_id)
+
+
+@st.cache_data(ttl=3600, show_spinner=False)
 def _fetch_vipps(client_id: str, _secret: str, _key: str, msn: str) -> dict:
     token = get_vipps_access_token(client_id, _secret, _key, msn)
     ledger = get_vipps_ledger_id(token, _key, msn)
@@ -83,6 +89,7 @@ def google_account() -> tuple[str, dict]:
 
 def forget_saved_margins() -> None:
     _fetch_margins.clear()
+    _fetch_history.clear()
 
 
 def load() -> None:
@@ -110,6 +117,10 @@ def load() -> None:
         except Exception:
             saved = None
         try:
+            history = _fetch_history(spreadsheet_id, account)
+        except Exception:
+            history = None
+        try:
             vipps = _fetch_vipps(vipps_config["client_id"], vipps_config["client_secret"],
                                  vipps_config["subscription_key"], vipps_config["msn"])
         except Exception:
@@ -117,7 +128,8 @@ def load() -> None:
             problems.append("Får ikke hentet gebyrer fra Vipps. Bruker satsen fra marginarket i stedet.")
 
     uploaded = st.session_state.get("uploaded_margins")
-    margins, settings, saved_at = uploaded or saved or (None, {}, "")
+    margins, settings, saved_at = (uploaded[:3] if uploaded else None) or saved or (None, {}, "")
+    history = _history(history, saved, uploaded)
 
     per_order_costs = per_order["fixed_per_order"]
     if "shipping_cost" in settings:
@@ -133,14 +145,29 @@ def load() -> None:
         fee_map=fee_map,
     )
     vat_from = date.fromisoformat(st.secrets.get("nariz", {}).get("mva_fra", VAT_FROM.isoformat()))
-    lines = metrics.build_lines(items, margins, old_costs, vat_from)
+    lines = metrics.build_lines(items, history if history is not None else margins, old_costs, vat_from)
     st.session_state["_base"] = dict(
         lines=lines, orders=metrics.build_orders(lines, costs), costs=costs, settings=settings, margins=margins,
-        margins_saved=saved_at, margins_temporary=bool(uploaded), vipps=vipps, vat_from=vat_from,
+        history=history, margins_saved=saved_at, margins_temporary=bool(uploaded), vipps=vipps, vat_from=vat_from,
         today=datetime.now(ZoneInfo("Europe/Oslo")).date(),
     )
     for problem in problems:
         st.warning(problem, icon=":material/cloud_off:")
+
+
+def _history(history, saved, uploaded):
+    """Alle versjoner av varekosten, med den som ble lastet opp nå til slutt."""
+    if history is None and saved is not None:
+        # Marginark lagret før historikken fantes gjelder fra datoen det ble lastet opp.
+        products, _, saved_at = saved
+        history = clean_history(products.assign(valid_from=str(saved_at)[:10] or "2000-01-01", saved_at=saved_at))
+    if uploaded:
+        products, _, saved_at, valid_from = uploaded
+        new = clean_history(products.assign(valid_from=valid_from.isoformat(), saved_at="9999"))
+        if history is not None:
+            new = pd.concat([history[history["valid_from"] != valid_from], new], ignore_index=True)
+        history = new
+    return history
 
 
 # --- Periode -----------------------------------------------------------------
